@@ -1,0 +1,267 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: BlanketRun - winter donation logistics API (HTTP API, Lambda functions, DynamoDB single table)
+
+Parameters:
+  StageName:
+    Type: String
+    Default: $default
+    Description: HTTP API stage name. $default keeps the URL free of a stage prefix.
+  CorsOrigin:
+    Type: String
+    Default: '*'
+    Description: Browser origin allowed to call the API. Set this to your Amplify Hosting URL in production.
+  TableName:
+    Type: String
+    Default: BlanketRun
+    Description: Name of the DynamoDB table.
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Architectures:
+      - arm64
+    Timeout: 10
+    MemorySize: 256
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref BlanketRunTable
+        CORS_ORIGIN: !Ref CorsOrigin
+
+Resources:
+  # Single-table design: donations, shelter requests, deliveries and activity
+  # entries. GSI1 lists every entity of one type, newest first.
+  # See docs/ARCHITECTURE.md for the key layout.
+  #
+  # DeletionPolicy is Delete so `sam delete` removes every resource and stops
+  # all charges. Deleting the stack also deletes the demo data.
+  BlanketRunTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TableName: !Ref TableName
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref StageName
+      # CORS: lets the frontend call the API from another origin (Amplify URL or localhost).
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref CorsOrigin
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+        AllowHeaders:
+          - content-type
+        MaxAge: 600
+      # Small throttle limits cap runaway usage and cost if the URL is abused.
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  # ---------------------------------------------------------------- functions
+
+  DonationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src
+      Handler: handlers/donations.handler
+      Description: BlanketRun donations API (list, create, update)
+      Events:
+        ListDonations:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /donations
+            Method: GET
+        CreateDonation:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /donations
+            Method: POST
+        UpdateDonation:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /donations/{id}
+            Method: PATCH
+      Policies:
+        - Statement:
+            - Sid: TableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:Query
+              Resource: !GetAtt BlanketRunTable.Arn
+            - Sid: IndexQuery
+              Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${BlanketRunTable.Arn}/index/GSI1'
+
+  RequestsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src
+      Handler: handlers/requests.handler
+      Description: BlanketRun shelter requests API (list, create, approve with stock reservation)
+      Events:
+        ListRequests:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /requests
+            Method: GET
+        CreateRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /requests
+            Method: POST
+        UpdateRequest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /requests/{id}
+            Method: PATCH
+      Policies:
+        - Statement:
+            - Sid: TableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:Query
+                - dynamodb:TransactWriteItems
+              Resource: !GetAtt BlanketRunTable.Arn
+            - Sid: IndexQuery
+              Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${BlanketRunTable.Arn}/index/GSI1'
+
+  DeliveriesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src
+      Handler: handlers/deliveries.handler
+      Description: BlanketRun deliveries API (create, claim, status updates)
+      Events:
+        ListDeliveries:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /deliveries
+            Method: GET
+        CreateDelivery:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /deliveries
+            Method: POST
+        ClaimDelivery:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /deliveries/{id}/claim
+            Method: POST
+        UpdateDeliveryStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /deliveries/{id}/status
+            Method: PATCH
+      Policies:
+        - Statement:
+            - Sid: TableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:Query
+                - dynamodb:TransactWriteItems
+              Resource: !GetAtt BlanketRunTable.Arn
+            - Sid: IndexQuery
+              Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${BlanketRunTable.Arn}/index/GSI1'
+
+  DashboardFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src
+      Handler: handlers/dashboard.handler
+      Description: BlanketRun dashboard statistics and health check (read only)
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /health
+            Method: GET
+        DashboardStats:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /dashboard/stats
+            Method: GET
+      Policies:
+        # Read only: this function never writes.
+        - Statement:
+            - Sid: TableRead
+              Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !GetAtt BlanketRunTable.Arn
+            - Sid: IndexRead
+              Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${BlanketRunTable.Arn}/index/GSI1'
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway HTTP API base URL. Use it as VITE_API_URL in Amplify Hosting.
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  TableName:
+    Description: DynamoDB table name. Use it as TABLE_NAME when you run the seed script.
+    Value: !Ref BlanketRunTable
+  Region:
+    Description: AWS region of the deployment.
+    Value: !Ref AWS::Region

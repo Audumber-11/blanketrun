@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
+
+  /* Warm ivory surfaces */
+  --color-ivory-50: #fffdf8;
+  --color-ivory-100: #faf5ec;
+  --color-ivory-200: #f2ead9;
+  --color-ivory-300: #e6d9c2;
+  --color-line: #e4dac9;
+
+  /* Deep forest green */
+  --color-forest-50: #eef5f1;
+  --color-forest-100: #dcebe4;
+  --color-forest-200: #b9d6c9;
+  --color-forest-600: #2b6d5b;
+  --color-forest-700: #1f5446;
+  --color-forest-800: #173f35;
+  --color-forest-900: #102e27;
+  --color-forest-950: #0a1f1a;
+
+  /* Charcoal text */
+  --color-charcoal: #1d2422;
+  --color-ink-soft: #4c5753;
+
+  /* Muted orange accent */
+  --color-ember-50: #fdf3ec;
+  --color-ember-100: #f9e2d1;
+  --color-ember-300: #f0b48d;
+  --color-ember-400: #e39162;
+  --color-ember-500: #d06b35;
+  --color-ember-600: #b4531f;
+  --color-ember-700: #933f16;
+
+  /* Wheat */
+  --color-wheat-100: #f5ecd9;
+  --color-wheat-300: #e6cfa6;
+  --color-wheat-500: #c9a86a;
+  --color-wheat-700: #8a6a35;
+
+  --shadow-card: 0 1px 2px rgba(29, 36, 34, 0.04), 0 14px 34px -18px rgba(23, 63, 53, 0.22);
+  --shadow-lift: 0 2px 4px rgba(29, 36, 34, 0.05), 0 28px 56px -22px rgba(23, 63, 53, 0.3);
+
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-rise: rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-ivory-100);
+    color: var(--color-charcoal);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--color-wheat-300);
+    color: var(--color-forest-950);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-forest-700);
+    outline-offset: 2px;
+  }
+
+  /* Anchored sections stop below the sticky header. */
+  [id] {
+    scroll-margin-top: 5.5rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Signature woven pattern, used as a quiet brand motif. */
+@utility weave {
+  background-image:
+    repeating-linear-gradient(45deg, rgba(23, 63, 53, 0.18) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(-45deg, rgba(23, 63, 53, 0.18) 0 2px, transparent 2px 9px);
+}
+
+/* Three warm stripes, like the edge of a folded blanket. */
+@utility blanket-stripes {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-forest-800) 0 34%,
+    var(--color-ivory-100) 34% 41%,
+    var(--color-ember-500) 41% 65%,
+    var(--color-ivory-100) 65% 72%,
+    var(--color-wheat-500) 72% 100%
+  );
+}
+
+@utility skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 100;
+  border-radius: 9999px;
+  background-color: var(--color-forest-800);
+  color: var(--color-ivory-50);
+  padding: 0.625rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}

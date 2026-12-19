@@ -1,0 +1,11 @@
+{
+  "name": "blanketrun-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lambda bundle source for BlanketRun (used by AWS SAM)",
+  "type": "module",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.700.0",
+    "@aws-sdk/lib-dynamodb": "^3.700.0"
+  }
+}
