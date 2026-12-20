@@ -348,10 +348,16 @@ export class DynamoStore {
               Key: { PK: keys.PK, SK: keys.SK },
               ConditionExpression:
                 'attribute_exists(PK) AND updatedAt = :expected AND (#status = :approvedStatus OR #status = :partiallyStatus)',
-              UpdateExpression: 'SET #items = :items, #updatedAt = :updatedAt',
-              ExpressionAttributeNames: { '#items': 'items', '#updatedAt': 'updatedAt', '#status': 'status' },
+              UpdateExpression: 'SET #items = :items, #allocations = :allocations, #updatedAt = :updatedAt',
+              ExpressionAttributeNames: {
+                '#items': 'items',
+                '#allocations': 'allocations',
+                '#updatedAt': 'updatedAt',
+                '#status': 'status',
+              },
               ExpressionAttributeValues: {
                 ':items': request.items,
+                ':allocations': request.allocations,
                 ':updatedAt': request.updatedAt,
                 ':expected': expectedRequestUpdatedAt,
                 ':approvedStatus': 'approved',

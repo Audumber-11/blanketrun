@@ -579,11 +579,16 @@ describe('deliveries in DynamoStore', () => {
     expect(update.Update.ConditionExpression).toBe(
       'attribute_exists(PK) AND updatedAt = :expected AND (#status = :approvedStatus OR #status = :partiallyStatus)',
     );
+    expect(update.Update.UpdateExpression).toBe(
+      'SET #items = :items, #allocations = :allocations, #updatedAt = :updatedAt',
+    );
     expect(update.Update.ExpressionAttributeValues).toMatchObject({
       ':expected': CREATED,
       ':approvedStatus': 'approved',
       ':partiallyStatus': 'partially_fulfilled',
       ':updatedAt': UPDATED,
+      ':items': request.items,
+      ':allocations': request.allocations,
     });
   });
 

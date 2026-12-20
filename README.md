@@ -9,6 +9,22 @@ Built for **Winter Hacks by WeMakeDevs × AWS Builder Center**, December 17–20
 
 ---
 
+## Live deployment
+
+| Part | URL / value |
+| --- | --- |
+| Frontend (AWS Amplify Hosting) | https://main.d1g4cvqgr495hj.amplifyapp.com |
+| Backend API (API Gateway HTTP API) | https://9543d47wg2.execute-api.ap-south-1.amazonaws.com |
+| Region | `ap-south-1` (Asia Pacific, Mumbai) |
+| CloudFormation stack | `blanketrun` |
+| DynamoDB table | `BlanketRun` |
+
+The backend is deployed with AWS SAM. The frontend is a static build (with `VITE_API_URL` set
+to the API URL) uploaded to Amplify Hosting. Amplify has an SPA rewrite rule so that deep
+links such as `/app/requests` load the app.
+
+---
+
 ## Status (updated December 17, 2026)
 
 | Phase | Scope | Status |
@@ -255,7 +271,8 @@ Notes:
 
 ### 1. Configure AWS credentials (once)
 
-Never put keys in code or `.env` files.
+Use an IAM user with programmatic access (for example `cli-admin-user` with `AdministratorAccess`).
+Never put keys in code or `.env` files, and never commit `~/.aws/credentials`.
 
 ```powershell
 aws configure
@@ -266,6 +283,11 @@ aws sts get-caller-identity
 ```
 
 Check that the account id is the one you expect.
+
+> **Region note:** this project is deployed in `ap-south-1` (Mumbai), because the AWS account is
+> pinned to that home region. New AWS project accounts (created at settings.aws.com) deny other
+> regions with an explicit deny in a service control policy. Use the account's home region in
+> `aws configure`, in `samconfig.toml` and in every command below.
 
 ### 2. Install backend dependencies
 
