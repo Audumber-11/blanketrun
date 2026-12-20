@@ -43,10 +43,10 @@ const ROLES = [
     key: 'admin',
     eyebrow: 'Admin',
     title: 'Coordinate the whole network',
-    body: 'Monitor inventory, approve requests, create deliveries and read the numbers that show what moved.',
-    live: false,
-    to: null,
-    cta: 'Admin dashboard — next build step',
+    body: 'Monitor inventory, approve or reject requests, create deliveries and read the numbers that show what moved.',
+    live: true,
+    to: '/app/admin',
+    cta: 'Open admin dashboard',
     icon: <UsersIcon className="h-6 w-6" />,
     tile: 'bg-forest-100 text-forest-800',
   },
@@ -103,10 +103,11 @@ export default function AppHome() {
       </div>
 
       <div className="mt-8 max-w-3xl rounded-2xl border border-line bg-ivory-50/70 px-5 py-4 text-sm leading-relaxed text-ink-soft">
-        <strong className="font-semibold text-charcoal">About this demo:</strong> there is no sign-in
-        yet, so every role screen is open. The admin dashboard and impact page arrive in the next
-        build step. Sign-in with Amazon Cognito is planned last, and only if it can be done
-        reliably.
+        <strong className="font-semibold text-charcoal">About this demo:</strong> donor, shelter and
+        volunteer screens are open without sign-in. Admin actions (approve, reject, create delivery)
+        need the admin access key and fail without it. Volunteers get a private claim token when
+        they claim a route, so another browser cannot move their delivery. Full Amazon Cognito
+        sign-in with roles is the next security step.
       </div>
     </AppShell>
   );

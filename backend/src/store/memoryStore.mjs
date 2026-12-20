@@ -159,7 +159,7 @@ export class MemoryStore {
    * Atomic claim. Only one caller can win: the check and the write happen
    * together, like the DynamoDB condition expression in DynamoStore.
    */
-  async claimDelivery(id, { claimedBy, claimedAt }) {
+  async claimDelivery(id, { claimedBy, claimedAt, claimToken }) {
     const current = this.#deliveries.get(id);
     if (!current) throw notFound('Delivery');
     if (current.claimedBy) {
@@ -173,6 +173,7 @@ export class MemoryStore {
       ...clone(current),
       status: 'claimed',
       claimedBy: clone(claimedBy),
+      claimToken,
       claimedAt,
       updatedAt: claimedAt,
       statusHistory: [...current.statusHistory, { status: 'claimed', at: claimedAt }],

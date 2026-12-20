@@ -275,7 +275,8 @@ Rules:
 - Per line: `0 ≤ fulfilled + assigned ≤ reserved ≤ quantity`.
 - Statuses and who changes them:
   - `pending` — created by a shelter.
-  - `approved` — admin calls `PATCH /requests/{id}` with `{ "status": "approved" }`. The backend reserves **all** requested units from `active` donations (oldest first). If any item type has too little stock, nothing is reserved and the API returns 409 `INSUFFICIENT_STOCK` with the shortfall.
+  - `approved` — admin calls `PATCH /requests/{id}` with `{ "status": "approved" }` and the `x-admin-key` header. The backend reserves **all** requested units from `active` donations (oldest first). If any item type has too little stock, nothing is reserved and the API returns 409 `INSUFFICIENT_STOCK` with the shortfall.
+  - `rejected` — admin calls `PATCH /requests/{id}` with `{ "status": "rejected" }` and the `x-admin-key` header. No stock is reserved.
   - `partially_fulfilled` — at least one unit delivered, not all.
   - `fulfilled` — every line has `fulfilled = quantity`.
   - `partially_fulfilled` and `fulfilled` are set only by delivery completion. Setting them by hand is rejected (409 `INVALID_STATUS_TRANSITION`).
@@ -319,8 +320,8 @@ Rules:
 - Created by `POST /deliveries` with `{ requestId, items?, notes? }`. Without `items`, the backend takes all reserved-but-unassigned units of that request. With `items: [{ itemType, quantity }]`, it takes only those quantities, which is how a request becomes `partially_fulfilled`. In both cases it sets `assigned` on the request lines and allocations. If nothing is ready to ship, 409 `NOTHING_TO_DELIVER`.
 - `pickupPoint` is computed from the collection points of the allocated donations (unique values joined with ` · `).
 - Status flow: `available → claimed → picked_up → in_transit → delivered`. Steps cannot be skipped, and `delivered` is final (409 `INVALID_STATUS_TRANSITION`).
-- **Claim** (`POST /deliveries/{id}/claim`) is a conditional update: `attribute_exists(PK) AND #status = :availableStatus AND attribute_not_exists(claimedBy)`. Exactly one volunteer wins; all others get 409 `DELIVERY_ALREADY_CLAIMED`. Because DynamoDB rejects null values in `attribute_not_exists`, the stored delivery omits `claimedBy`/`claimedAt`/`deliveredAt` until they are set; the API adds `null` back in responses.
-- **Status update** (`PATCH /deliveries/{id}/status`) is a conditional update on `status` and `updatedAt`. If the volunteer sends `volunteerName`, it must match the claimer (case-insensitive, 403 `NOT_YOUR_DELIVERY`).
+- **Claim** (`POST /deliveries/{id}/claim`) is a conditional update: `attribute_exists(PK) AND #status = :availableStatus AND attribute_not_exists(claimedBy)`. Exactly one volunteer wins; all others get 409 `DELIVERY_ALREADY_CLAIMED`. Because DynamoDB rejects null values in `attribute_not_exists`, the stored delivery omits `claimedBy`/`claimedAt`/`deliveredAt` until they are set; the API adds `null` back in responses. The claim also writes a private `claimToken`; the API returns `{ delivery, claimToken }` once and never returns the token in any delivery shape.
+- **Status update** (`PATCH /deliveries/{id}/status`) is a conditional update on `status` and `updatedAt`. It requires `volunteerName` (case-insensitive match against the claimer) and `claimToken` (constant-time match against the stored token). A missing name or token returns 422; a wrong name or token returns 403 `NOT_YOUR_DELIVERY`. Legacy deliveries without a stored token cannot be moved.
 - **Delivered** runs one transaction: set delivery `delivered`; for each allocation, donation `reserved -= q`, `delivered += q`; for each line, request `assigned -= q`, `fulfilled += q`; recompute request status (`fulfilled` when all lines are complete, else `partially_fulfilled`).
 - `statusHistory` and `claimedBy.contact` are private and are omitted from every delivery response.
 
@@ -341,7 +342,7 @@ Rules:
 }
 ```
 
-Activity types: `donation.created`, `donation.updated`, `request.created`, `request.approved`, `delivery.created`, `delivery.claimed`, `delivery.status_changed`, `delivery.delivered`.
+Activity types: `donation.created`, `donation.updated`, `request.created`, `request.approved`, `request.rejected`, `delivery.created`, `delivery.claimed`, `delivery.status_changed`, `delivery.delivered`.
 Activity writes are best-effort: a failure is logged and does not fail the main request.
 
 ---
@@ -369,7 +370,9 @@ Activity writes are best-effort: a failure is logged and does not fail the main 
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `INVALID_REQUEST` | Malformed JSON, body too large, bad query parameter |
-| 403 | `NOT_YOUR_DELIVERY` | Volunteer name does not match the claimer |
+| 403 | `NOT_YOUR_DELIVERY` | Volunteer name or claim token does not match the claimer |
+| 403 | `ADMIN_REQUIRED` | Admin action called without a valid `x-admin-key` header |
+| 403 | `ADMIN_NOT_CONFIGURED` | Server has no admin key configured (fail closed) |
 | 404 | `NOT_FOUND` | Unknown route or unknown id |
 | 409 | `STALE_UPDATE` | Donation was changed by someone else since it was loaded |
 | 409 | `DONATION_HAS_RESERVATIONS` | Trying to pause or archive a listing with reserved stock |
@@ -444,8 +447,9 @@ Request: `{ "shelterName", "location", "contactName", "contactEmail", "priority"
 `items` has 1–10 lines; lines with the same `itemType` are merged. New request: `status = "pending"`. `201 { "request": { ... } }`.
 
 #### `PATCH /requests/{id}`
-Request: `{ "status": "approved" }` (the only transition allowed by hand) or editable fields `{ "priority", "notes" }`. Priority/notes may be combined with the approval.
+Admin only (needs the `x-admin-key` header). Request: `{ "status": "approved" }` or `{ "status": "rejected" }` (the only transitions allowed by hand) or editable fields `{ "priority", "notes" }`. Priority/notes may be combined with an approval.
 - Approve: reserves stock from active donations (oldest first) in one transaction. `200 { "request": { ... } }`.
+- Reject: no stock is reserved. `200 { "request": { ... } }`.
 - Insufficient stock: `409 INSUFFICIENT_STOCK` with `details.shortfall: [{ "itemType", "needed", "available" }]`; nothing is reserved.
 - Approving a request that is not `pending`, or sending `status: "partially_fulfilled"` / `"fulfilled"`: `409 INVALID_STATUS_TRANSITION`.
 - `404 NOT_FOUND` for an unknown request.
@@ -476,12 +480,12 @@ Request: `{ "requestId": "...", "items"?: [{ "itemType", "quantity" }], "notes"?
 
 #### `POST /deliveries/{id}/claim`
 Request: `{ "volunteerName": "Maya Khan", "volunteerContact"?: "maya@example.org" }`.
-- `200 { "delivery": { ... } }` with `status = "claimed"` and `claimedBy`.
+- `200 { "delivery": { ... }, "claimToken": "..." }` with `status = "claimed"` and `claimedBy`. The `claimToken` is returned once and is never part of any delivery shape.
 - `409 DELIVERY_ALREADY_CLAIMED` if someone else claimed it first.
 - `409 INVALID_STATUS_TRANSITION` if the delivery already moved past `available`.
 
 #### `PATCH /deliveries/{id}/status`
-Request: `{ "status": "picked_up" | "in_transit" | "delivered", "volunteerName"?: "..." }`.
+Request: `{ "status": "picked_up" | "in_transit" | "delivered", "volunteerName": "...", "claimToken": "..." }`. `volunteerName` is matched case-insensitively against the claimer; `claimToken` is matched in constant time against the stored token. Missing name or token returns 422; a wrong name or token returns 403 `NOT_YOUR_DELIVERY`.
 One step at a time: `claimed → picked_up → in_transit → delivered`. Sending `claimed` or `available` is a 422 validation error.
 - `200 { "delivery": { ... } }`.
 - `409 INVALID_STATUS_TRANSITION` (skipped step, unclaimed delivery, or already delivered), `403 NOT_YOUR_DELIVERY` (when `volunteerName` is given and differs from the claimer), `404 NOT_FOUND`.
@@ -491,7 +495,7 @@ One step at a time: `claimed → picked_up → in_transit → delivered`. Sendin
 {
   "totals": {
     "donations": 6, "itemsTotal": 120, "itemsAvailable": 86, "itemsReserved": 22, "itemsDelivered": 12,
-    "requests": 5, "requestsPending": 2, "requestsApproved": 1, "requestsPartiallyFulfilled": 1, "requestsFulfilled": 1,
+    "requests": 5, "requestsPending": 2, "requestsApproved": 1, "requestsPartiallyFulfilled": 1, "requestsFulfilled": 1, "requestsRejected": 1,
     "deliveries": 4, "deliveriesAvailable": 1, "deliveriesInProgress": 1, "deliveriesCompleted": 2,
     "sheltersServed": 2
   },
@@ -519,7 +523,7 @@ One step at a time: `claimed → picked_up → in_transit → delivered`. Sendin
 - Unknown errors return a generic message with a request id; details go to CloudWatch Logs only.
 - IAM role is scoped to the one table and its index.
 - Private contacts are not returned in public list responses.
-- Demo mode has no authentication. That is a known, documented P2 gap, not a claim of security.
+- Demo-mode auth boundary (not production security): admin actions need the `x-admin-key` header; the server fails closed when `ADMIN_KEY` is unset. Volunteer identity uses a private claim token returned once at claim time and required (with the claimer's name) for every later status update. Amazon Cognito sign-in is not built yet.
 - API Gateway stage throttling is set in the template (10 requests/second, burst 20) to limit abuse and runaway cost.
 - CORS defaults to `*` for the first deploy; set `CorsOrigin` to the Amplify URL before sharing the link.
 

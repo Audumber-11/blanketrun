@@ -92,8 +92,8 @@ const ROLES = [
       'Clear status: pending, approved, partially fulfilled, fulfilled',
       'No more chasing five phone numbers for one answer',
     ],
-    cta: 'Open the demo roles',
-    to: '/app',
+    cta: 'Request winter support',
+    to: '/app/requests',
     icon: <ShieldIcon className="h-6 w-6" />,
     tile: 'bg-ember-100 text-ember-700',
   },
@@ -107,8 +107,8 @@ const ROLES = [
       'Duplicate claims are blocked at the database level',
       'Each update tells the shelter and the inventory the truth',
     ],
-    cta: 'Open the demo roles',
-    to: '/app',
+    cta: 'Claim a delivery route',
+    to: '/app/deliveries',
     icon: <TruckIcon className="h-6 w-6" />,
     tile: 'bg-wheat-100 text-wheat-700',
   },
@@ -142,23 +142,25 @@ export default function Landing() {
               </span>
 
               <h1 className="mt-6 font-display text-[2.65rem] leading-[1.03] font-semibold tracking-[-0.025em] text-forest-950 sm:text-6xl xl:text-[4.35rem]">
-                Every blanket finds{' '}
-                <em className="font-medium text-ember-600 italic">someone</em> who needs it.
+                Warmth Should Reach{' '}
+                <em className="font-medium text-ember-600 italic">Everyone.</em>
               </h1>
 
               <p className="mt-6 max-w-xl text-[1.06rem] leading-relaxed text-ink-soft sm:text-lg">
-                BlanketRun connects donors, collection points, volunteers and shelters in one shared
-                view. Warm coats stop waiting in closets and start moving to the people who need
-                them.
+                BlanketRun brings donors, shelters, and volunteers together to make winter relief
+                faster, more transparent, and easier to coordinate.
               </p>
 
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Link to="/app" className={buttonStyles({ size: 'lg' })}>
-                  Open the demo <ArrowRightIcon className="h-4.5 w-4.5" />
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                <Link to="/app/donations" className={buttonStyles({ size: 'lg' })}>
+                  Donate Winter Essentials <ArrowRightIcon className="h-4.5 w-4.5" />
                 </Link>
-                <a href="#how-it-works" className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
-                  See how it works
-                </a>
+                <Link to="/app/requests" className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
+                  Request Winter Support
+                </Link>
+                <Link to="/app/deliveries" className={buttonStyles({ variant: 'ghost', size: 'lg' })}>
+                  Volunteer to Deliver
+                </Link>
               </div>
 
               <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-soft">
@@ -167,8 +169,8 @@ export default function Landing() {
                   Serverless by design: AWS Lambda, API Gateway, DynamoDB
                 </span>
                 <span className="inline-flex items-center gap-2">
-                  <CheckIcon className="h-4 w-4 text-ember-600" />
-                  No sign-up needed in demo mode
+                  <ShieldIcon className="h-4 w-4 text-ember-600" />
+                  Admin actions protected by access key
                 </span>
               </div>
             </div>
@@ -209,6 +211,67 @@ export default function Landing() {
                 </div>
               ))}
             </dl>
+          </div>
+        </section>
+
+        {/* Donation categories */}
+        <section aria-labelledby="categories-title" className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20">
+          <div className="max-w-2xl">
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-ember-700 uppercase">
+              What you can give
+            </p>
+            <h2
+              id="categories-title"
+              className="mt-3 font-display text-4xl leading-[1.08] font-semibold tracking-[-0.02em] text-forest-950 sm:text-[2.9rem]"
+            >
+              Winter essentials that move fastest.
+            </h2>
+            <p className="mt-4 text-[1.02rem] leading-relaxed text-ink-soft">
+              List clean items you already own. Every listing states its quantity, condition and
+              collection point, so shelters know exactly what is real.
+            </p>
+          </div>
+
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                itemType: 'blanket' as const,
+                title: 'Blankets',
+                body: 'Wool, fleece or quilted blankets for night shelters and family rooms.',
+                tile: 'bg-forest-100 text-forest-800',
+              },
+              {
+                itemType: 'jacket' as const,
+                title: 'Jackets',
+                body: 'Insulated coats for children and adults, with working zips.',
+                tile: 'bg-ember-100 text-ember-700',
+              },
+              {
+                itemType: 'sweater' as const,
+                title: 'Sweaters',
+                body: 'Knitted layers in good condition, washed and ready to wear.',
+                tile: 'bg-wheat-100 text-wheat-700',
+              },
+              {
+                itemType: 'winter_kit' as const,
+                title: 'Winter kits',
+                body: 'Socks, gloves, caps and thermal clothing packed together for one person.',
+                tile: 'bg-forest-100 text-forest-800',
+              },
+            ].map((category) => (
+              <article
+                key={category.itemType}
+                className="rounded-[28px] border border-line bg-ivory-50 p-6 shadow-card sm:p-7"
+              >
+                <span className={`grid h-12 w-12 place-items-center rounded-2xl ${category.tile}`}>
+                  <ItemIcon type={category.itemType} className="h-6 w-6" />
+                </span>
+                <h3 className="mt-5 font-display text-[1.5rem] leading-tight font-semibold tracking-tight text-forest-950">
+                  {category.title}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-ink-soft">{category.body}</p>
+              </article>
+            ))}
           </div>
         </section>
 
@@ -373,15 +436,66 @@ export default function Landing() {
               </p>
             </div>
             <Link
-              to="/app"
+              to="/app/admin"
               className={buttonStyles({
                 variant: 'secondary',
                 size: 'lg',
                 className: 'shrink-0 border-ivory-50/25 bg-ivory-50 text-forest-900 hover:bg-white',
               })}
             >
-              See the demo roles <ArrowRightIcon className="h-4.5 w-4.5" />
+              Open admin dashboard <ArrowRightIcon className="h-4.5 w-4.5" />
             </Link>
+          </div>
+        </section>
+
+        {/* Trust and safety */}
+        <section aria-labelledby="trust-title" className="border-y border-line bg-ivory-50/80">
+          <div className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 sm:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
+            <div>
+              <p className="text-[11px] font-semibold tracking-[0.16em] text-ember-700 uppercase">
+                Trust and safety
+              </p>
+              <h2
+                id="trust-title"
+                className="mt-3 font-display text-4xl leading-[1.08] font-semibold tracking-[-0.02em] text-forest-950 sm:text-[2.6rem]"
+              >
+                Honest stock. Protected actions.
+              </h2>
+              <p className="mt-4 max-w-md text-[15px] leading-relaxed text-ink-soft">
+                BlanketRun is careful with every count and every private detail. Demo mode is
+                clearly labelled while sign-in is still being built.
+              </p>
+            </div>
+            <ul className="grid gap-5 sm:grid-cols-2">
+              {[
+                {
+                  title: 'Stock cannot go negative',
+                  body: 'The server validates every change, and DynamoDB conditional writes stop two actions from breaking the same count.',
+                },
+                {
+                  title: 'One volunteer per route',
+                  body: 'A claim is atomic. The claimer gets a private token, and only that token can move the delivery forward.',
+                },
+                {
+                  title: 'Protected admin actions',
+                  body: 'Approving, rejecting and creating deliveries need an admin access key that the server checks on every call.',
+                },
+                {
+                  title: 'Private details stay private',
+                  body: 'Shelter and volunteer contacts are kept out of public responses. No AWS keys are ever placed in the browser.',
+                },
+              ].map((point) => (
+                <li key={point.title} className="flex gap-3">
+                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-forest-50 text-forest-700">
+                    <ShieldIcon className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h3 className="font-semibold text-forest-950">{point.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-ink-soft">{point.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
 
@@ -421,15 +535,19 @@ export default function Landing() {
                 reserved to delivered.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Link to="/app" className={buttonStyles({ size: 'lg' })}>
-                  Open the demo <ArrowRightIcon className="h-4.5 w-4.5" />
+                <Link to="/app/donations" className={buttonStyles({ size: 'lg' })}>
+                  Donate Winter Essentials <ArrowRightIcon className="h-4.5 w-4.5" />
                 </Link>
-                <Link to="/app/donations" className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
-                  Go straight to donations
+                <Link to="/app/requests" className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
+                  Request Winter Support
+                </Link>
+                <Link to="/app/deliveries" className={buttonStyles({ variant: 'ghost', size: 'lg' })}>
+                  Volunteer to Deliver
                 </Link>
               </div>
               <p className="mt-4 text-xs text-ink-soft">
-                Demo mode has no sign-in yet. Sample records are labelled “Sample”.
+                Demo mode has no Amazon Cognito sign-in yet. Admin actions need an access key, and
+                sample records are labelled “Sample”. Do not enter real personal data.
               </p>
             </div>
           </div>

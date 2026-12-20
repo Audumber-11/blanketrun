@@ -31,23 +31,23 @@ links such as `/app/requests` load the app.
 | --- | --- | --- |
 | Phase 0 | Docs: structure, architecture diagram, data model, API contract, four-day plan | Done — [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/PLAN.md`](docs/PLAN.md) |
 | Phase 1 | Foundation, donations API, landing page, donor inventory UI, inventory tests | Built and checked locally |
-| Phase 2 — backend | Shelter requests, stock reservation, deliveries, volunteer claim with a DynamoDB conditional write, status flow, dashboard stats, four Lambda handlers, full SAM template, tests | Built and tested locally. **Not deployed to AWS yet.** |
-| Phase 2 — screens | Shelter, volunteer and admin screens in the frontend | Next |
-| Phase 3 | Admin dashboard, impact page with sample data label, full seed data, polish | Planned |
+| Phase 2 — backend | Shelter requests, stock reservation, request rejection, deliveries, volunteer claim with a DynamoDB conditional write and private claim token, status flow, dashboard stats, four Lambda handlers, full SAM template, tests | Built and tested locally. **Not deployed to AWS yet.** |
+| Phase 2 — screens | Shelter requests, volunteer delivery claim and status flow, admin dashboard | Built and typechecked locally. |
+| Phase 3 | Admin dashboard, landing page with donation categories and trust section, demo data label, polish | Built locally. |
 | Phase 4 | Deploy to AWS (SAM + Amplify Hosting), live smoke tests, submission | Planned |
 
 ### What is verified, and what is not
 
 - **Verified locally:**
-  - 137 backend tests pass (`npm test`): donation, request and delivery rules; API routes; the duplicate-claim rule; DynamoDB command construction with a stub client.
+  - 144 backend tests pass (`npm test`): donation, request and delivery rules; request rejection; admin and volunteer access control; API routes; the duplicate-claim rule; DynamoDB command construction with a stub client.
   - Frontend typecheck and production build pass.
   - All four Lambda handlers bundle with esbuild (imports and syntax resolve for Node.js 20).
   - `backend/template.yaml` parses as YAML and defines every AWS resource listed below.
   - `backend/scripts/smoke-test.ps1` passes against the **local** API: donate → request → approve (stock reserved) → delivery → claim → second claim gets 409 → skipped status step gets 409 → picked up → in transit → delivered → stock and request totals update → stats.
-  - Landing page and donor inventory were checked in a browser (add, edit, pause, validation errors, dialog focus).
+  - Shelter, volunteer and admin screens are built and typecheck.
 - **Not verified yet: real AWS.** No AWS account, AWS CLI, SAM CLI, Docker or Node.js/npm were available on the build machine. **`sam build`, `sam deploy` and every AWS test below have not been run.** `DynamoStore` tests check the commands we send, not real DynamoDB. Run the deployment steps on a machine with the tools to verify real conditional writes and transactions.
 - **Local checks used Bun 1.4.2** (bundled with Freebuff) because `node` and `npm` are not installed on this machine. Every script is a normal npm script. A `bun.lock` exists; run `npm install` with Node 20+ to create `package-lock.json` for Amplify.
-- **Authentication is not built.** Demo mode is open: anyone with the API URL can call it. Do not put private data in a public demo.
+- **Authentication is demo mode only.** Admin actions need an admin access key that the server checks on every call (`x-admin-key` header). Volunteer identity uses a private claim token returned once at claim time. Amazon Cognito sign-in is not built yet.
 
 ---
 
@@ -75,22 +75,25 @@ These modes are separate. The local server is for development only. It is **not*
 ### Working now — backend (runs locally; deploy steps below)
 
 - **Donations** — `GET/POST /donations`, `PATCH /donations/{id}`. No negative stock, stock invariant, pause/archive rules, optimistic locking (409 on stale edits).
-- **Shelter requests** — `GET/POST /requests`, `PATCH /requests/{id}`. Approval reserves stock oldest-first inside one transaction; short stock returns 409 `INSUFFICIENT_STOCK` and reserves nothing. Requests become `partially_fulfilled` / `fulfilled` only through deliveries.
-- **Deliveries** — `GET/POST /deliveries` (all ready units, or a partial list), `POST /deliveries/{id}/claim`, `PATCH /deliveries/{id}/status`. Claim uses a DynamoDB conditional write so only one of two racing volunteers wins. Status flow: `available → claimed → picked_up → in_transit → delivered`. Completion moves stock from reserved to delivered in one transaction and updates the request.
-- **Dashboard stats** — `GET /dashboard/stats` with donation, request, delivery, volunteer and per-item totals plus a recent activity feed.
+- **Shelter requests** — `GET/POST /requests`, `PATCH /requests/{id}`. Approval reserves stock oldest-first inside one transaction; short stock returns 409 `INSUFFICIENT_STOCK` and reserves nothing. A pending request can also be rejected (no stock reserved). Requests become `partially_fulfilled` / `fulfilled` only through deliveries.
+- **Deliveries** — `GET/POST /deliveries` (all ready units, or a partial list), `POST /deliveries/{id}/claim`, `PATCH /deliveries/{id}/status`. Claim uses a DynamoDB conditional write so only one of two racing volunteers wins, and returns a private claim token. Status flow: `available → claimed → picked_up → in_transit → delivered`. Status updates need the claimer's name (case-insensitive) and the private claim token. Completion moves stock from reserved to delivered in one transaction and updates the request.
+- **Dashboard stats** — `GET /dashboard/stats` with donation, request, delivery, volunteer and per-item totals (including rejected requests) plus a recent activity feed.
 - **Health** — `GET /health`.
+- **Admin access key** — admin actions (approve, reject, create delivery) need the `x-admin-key` header. The server fails closed when no key is configured.
 - **AWS SAM template** — DynamoDB table, HTTP API with CORS and throttling, four least-privilege Lambda functions.
 
 ### Working now — frontend
 
-- **Landing page** — problem, how it works, role sections, clearly labelled sample impact figures.
-- **Demo role picker** (`/app`) — Donor is live; Shelter, Volunteer and Admin show as coming next.
+- **Landing page** — hero, donation categories, problem, how it works, role sections, trust and safety, clearly labelled sample impact figures.
+- **Demo role picker** (`/app`) — Donor, Shelter, Volunteer and Admin all link to live screens.
 - **Donation inventory** (`/app/donations`) — summary cards, filters, search, add/edit dialog, pause/reactivate, empty/loading/error/success states. "Items ready to give" counts only active listings.
+- **Shelter requests** (`/app/requests`) — create a request, view its status.
+- **Volunteer deliveries** (`/app/deliveries`) — claim a route, move it through the status flow with the private claim token stored in this browser.
+- **Admin dashboard** (`/app/admin`) — overview cards, impact section, request management (approve, reject, create delivery), donation table, delivery management, recent activity. Needs the admin access key.
 
 ### Coming next
 
-- Shelter, volunteer and admin screens (the API is ready).
-- Admin dashboard and impact page (Day 3).
+- Amazon Cognito sign-in (replacing the demo admin key and open volunteer identity).
 - AWS deployment with SAM and Amplify Hosting (Day 4).
 
 ---
@@ -472,13 +475,13 @@ All endpoints are implemented in the backend:
 | `GET` | `/donations?status=&itemType=` | All donations, newest first, with a global `summary` (available stock counts active listings only) |
 | `POST` | `/donations` | Create a donation (201) |
 | `PATCH` | `/donations/{id}` | Edit fields or status; send `updatedAt` for optimistic locking (409 `STALE_UPDATE`) |
-| `GET` | `/requests?status=` | Requests, newest first; contact fields and allocations are hidden |
+| `GET` | `/requests?status=` | Requests, newest first; contact fields and allocations are hidden. `status` can be `pending`, `approved`, `rejected`, `partially_fulfilled` or `fulfilled`. |
 | `POST` | `/requests` | Create a pending shelter request (201) |
-| `PATCH` | `/requests/{id}` | `{ "status": "approved" }` reserves stock in a transaction (409 `INSUFFICIENT_STOCK` with `shortfall`), or edit `priority` / `notes` |
+| `PATCH` | `/requests/{id}` | Admin only (needs `x-admin-key`). `{ "status": "approved" }` reserves stock in a transaction (409 `INSUFFICIENT_STOCK` with `shortfall`); `{ "status": "rejected" }` rejects without reserving stock; or edit `priority` / `notes` |
 | `GET` | `/deliveries?status=` | Deliveries, newest first; volunteer contact and status history hidden |
-| `POST` | `/deliveries` | `{ "requestId", "items"?, "notes"? }` — omit `items` to ship all ready units, or list quantities for a partial delivery (201) |
-| `POST` | `/deliveries/{id}/claim` | `{ "volunteerName", "volunteerContact"? }` — conditional write; second claimer gets 409 `DELIVERY_ALREADY_CLAIMED` |
-| `PATCH` | `/deliveries/{id}/status` | `{ "status": "picked_up" \| "in_transit" \| "delivered", "volunteerName"? }` — one step at a time; `delivered` updates request and donations in a transaction |
+| `POST` | `/deliveries` | Admin only (needs `x-admin-key`). `{ "requestId", "items"?, "notes"? }` — omit `items` to ship all ready units, or list quantities for a partial delivery (201) |
+| `POST` | `/deliveries/{id}/claim` | `{ "volunteerName", "volunteerContact"? }` — conditional write; second claimer gets 409 `DELIVERY_ALREADY_CLAIMED`. Returns `{ delivery, claimToken }`. |
+| `PATCH` | `/deliveries/{id}/status` | `{ "status": "picked_up" \| "in_transit" \| "delivered", "volunteerName", "claimToken" }` — one step at a time; `volunteerName` (case-insensitive) and `claimToken` must match the claimer; `delivered` updates request and donations in a transaction |
 | `GET` | `/dashboard/stats` | Totals, per-item breakdown, active volunteers, recent activity, sample-data flag |
 
 Full request and response shapes, error codes and data model: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#5-api-contract).
@@ -503,7 +506,9 @@ Invoke-RestMethod "http://127.0.0.1:8787/donations"
 - Each Lambda function has its own IAM role with only the actions it uses; the dashboard function is read-only.
 - Volunteer contact details and shelter contact details are kept out of public responses and error details.
 - CORS defaults to `*` for the first deploy. Set `CorsOrigin` to your Amplify URL before sharing the link.
-- **Open gap:** no authentication yet (demo mode). Anyone with the API URL can call it. Cognito sign-in is planned for Day 4 only if it can be done reliably.
+- **Demo-mode auth boundary (not production security):** admin actions (approve, reject, create delivery) need the `x-admin-key` header. The server reads `ADMIN_KEY` from its environment and fails closed (403 `ADMIN_NOT_CONFIGURED`) when it is unset. The key is stored in AWS Systems Manager? No — it is a SAM `AdminKey` parameter (NoEcho) passed to Lambda as `ADMIN_KEY`. On the deployed site the admin types the key into the dashboard; it is kept in session storage only. Local dev uses `local-admin-key`.
+- **Volunteer identity:** when a volunteer claims a delivery, the API returns a private claim token once. Later status updates need the claimer's name (case-insensitive) and that token. A wrong name or wrong token gets 403 `NOT_YOUR_DELIVERY`. The token is stored in this browser's local storage; it is not a sign-in and can be lost.
+- **Open gap:** no Amazon Cognito sign-in yet. The admin key and claim token are a documented demo boundary, not production authentication. Do not put private data in a public demo.
 
 ---
 

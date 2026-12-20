@@ -27,6 +27,31 @@ const STATUS_TABS: Array<{ value: StatusFilter; label: string }> = [
 ];
 
 const VOLUNTEER_KEY = 'blanketrun.volunteerName';
+const CLAIM_TOKENS_KEY = 'blanketrun.claimTokens';
+
+/** Claim tokens prove identity for status updates. They stay in this browser only. */
+function readClaimTokens(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(CLAIM_TOKENS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveClaimToken(deliveryId: string, token: string) {
+  try {
+    const tokens = readClaimTokens();
+    tokens[deliveryId] = token;
+    window.localStorage.setItem(CLAIM_TOKENS_KEY, JSON.stringify(tokens));
+  } catch {
+    // Storage can be blocked in some browsers. The delivery still works until the page reloads.
+  }
+}
 
 function readVolunteerName(): string {
   try {
@@ -54,6 +79,7 @@ export default function VolunteerDelivery() {
   const [volunteerName, setVolunteerName] = useState(readVolunteerName);
   const [claimTarget, setClaimTarget] = useState<Delivery | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [claimTokens, setClaimTokens] = useState<Record<string, string>>(readClaimTokens);
 
   const { deliveries, loading, error, reload } = useDeliveries();
 
@@ -74,13 +100,18 @@ export default function VolunteerDelivery() {
 
   function isMine(delivery: Delivery): boolean {
     return Boolean(
-      delivery.claimedBy && volunteerName.trim() !== '' && sameName(volunteerName, delivery.claimedBy.name),
+      delivery.claimedBy &&
+        volunteerName.trim() !== '' &&
+        sameName(volunteerName, delivery.claimedBy.name) &&
+        Boolean(claimTokens[delivery.id]),
     );
   }
 
-  function handleClaimed(saved: Delivery, name: string) {
+  function handleClaimed(saved: Delivery, name: string, claimToken: string) {
     setClaimTarget(null);
     handleNameChange(name);
+    saveClaimToken(saved.id, claimToken);
+    setClaimTokens((previous) => ({ ...previous, [saved.id]: claimToken }));
     toast.success(
       `You claimed ${itemLinesLabel(saved.items)} to ${saved.shelterName}. Pick up the items next.`,
     );
@@ -90,13 +121,18 @@ export default function VolunteerDelivery() {
   async function handleAdvance(delivery: Delivery) {
     const next = NEXT_DELIVERY_STATUS[delivery.status];
     if (!next) return;
+    const claimToken = claimTokens[delivery.id];
+    if (!claimToken || !delivery.claimedBy) {
+      toast.error('This browser does not hold the claim token for this delivery. Ask the volunteer who claimed it to update it.');
+      return;
+    }
     setBusyId(delivery.id);
     try {
-      const response = await api.updateDeliveryStatus(
-        delivery.id,
-        next,
-        delivery.claimedBy?.name,
-      );
+      const response = await api.updateDeliveryStatus(delivery.id, {
+        status: next,
+        volunteerName: delivery.claimedBy.name,
+        claimToken,
+      });
       if (next === 'delivered') {
         toast.success(`Delivery to ${response.delivery.shelterName} completed.`);
       } else {

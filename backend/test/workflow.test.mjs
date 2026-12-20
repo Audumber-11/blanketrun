@@ -11,6 +11,7 @@ import { createApp } from '../src/app.mjs';
 import { MemoryStore } from '../src/store/memoryStore.mjs';
 
 const silentLogger = { error() {}, warn() {}, log() {} };
+const ADMIN_KEY = 'test-admin-key-1234';
 
 function makeHarness(options = {}) {
   const store = new MemoryStore();
@@ -19,11 +20,27 @@ function makeHarness(options = {}) {
   const start = Date.parse('2026-12-17T09:00:00.000Z');
   const now = () => new Date(start + (tick += 1000)).toISOString();
   const newId = () => `00000000-0000-4000-8000-${String((idCounter += 1)).padStart(12, '0')}`;
-  const app = createApp({ store, corsOrigin: 'https://app.example', now, newId, logger: silentLogger, ...options });
+  const app = createApp({
+    store,
+    corsOrigin: 'https://app.example',
+    adminKey: ADMIN_KEY,
+    now,
+    newId,
+    logger: silentLogger,
+    ...options,
+  });
 
-  async function call(method, path, body) {
+  // Every call sends the admin key by default so existing admin steps keep
+  // working. Security tests pass an override (for example undefined) to drop it.
+  async function call(method, path, body, extraHeaders = {}) {
     const raw = body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body));
-    const response = await app.handle({ method, path, body: raw, requestId: 'test-request' });
+    const response = await app.handle({
+      method,
+      path,
+      body: raw,
+      headers: { 'x-admin-key': ADMIN_KEY, ...extraHeaders },
+      requestId: 'test-request',
+    });
     return {
       status: response.statusCode,
       headers: response.headers,
@@ -127,6 +144,11 @@ describe('full donation -> request -> delivery workflow', () => {
     });
     expect(claimed.body.delivery.claimedBy).not.toHaveProperty('contact');
     expect(claimed.body.delivery).not.toHaveProperty('statusHistory');
+    // The claim token is returned once to the claimer and never in the delivery shape.
+    const claimToken = claimed.body.claimToken;
+    expect(typeof claimToken).toBe('string');
+    expect(claimToken.length).toBeGreaterThanOrEqual(8);
+    expect(claimed.body.delivery).not.toHaveProperty('claimToken');
 
     // 5. Second volunteer is blocked, and the error does not leak Maya's contact
     const duplicate = await h.call('POST', `/deliveries/${delivery.id}/claim`, { volunteerName: 'Sam Patel' });
@@ -136,19 +158,44 @@ describe('full donation -> request -> delivery workflow', () => {
     expect(JSON.stringify(duplicate.body)).not.toContain('maya@example.org');
 
     // 6. Status steps cannot be skipped and only the claimer can move them
-    const skipped = await h.call('PATCH', `/deliveries/${delivery.id}/status`, { status: 'in_transit' });
+    const skipped = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'in_transit',
+      volunteerName: 'Maya Chen',
+      claimToken,
+    });
     expect(skipped.status).toBe(409);
     expect(skipped.body.error.code).toBe('INVALID_STATUS_TRANSITION');
+
+    // Name alone is not proof of identity: missing or wrong token is refused.
+    const noToken = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'picked_up',
+      volunteerName: 'Maya Chen',
+    });
+    expect(noToken.status).toBe(422);
+    expect(noToken.body.error.details).toHaveProperty('claimToken');
+
+    const wrongToken = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'picked_up',
+      volunteerName: 'Maya Chen',
+      claimToken: 'wrong-token-0000',
+    });
+    expect(wrongToken.status).toBe(403);
+    expect(wrongToken.body.error.code).toBe('NOT_YOUR_DELIVERY');
 
     const wrongVolunteer = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
       status: 'picked_up',
       volunteerName: 'Sam Patel',
+      claimToken,
     });
     expect(wrongVolunteer.status).toBe(403);
     expect(wrongVolunteer.body.error.code).toBe('NOT_YOUR_DELIVERY');
 
     for (const status of ['picked_up', 'in_transit', 'delivered']) {
-      const step = await h.call('PATCH', `/deliveries/${delivery.id}/status`, { status, volunteerName: 'Maya Chen' });
+      const step = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+        status,
+        volunteerName: 'Maya Chen',
+        claimToken,
+      });
       expect(step.status).toBe(200);
       expect(step.body.delivery.status).toBe(status);
     }
@@ -363,9 +410,14 @@ describe('delivery creation and partial deliveries', () => {
     expect(second.body.delivery.items[0].quantity).toBe(6);
 
     async function deliver(deliveryId, name) {
-      await h.call('POST', `/deliveries/${deliveryId}/claim`, { volunteerName: name });
+      const claimed = await h.call('POST', `/deliveries/${deliveryId}/claim`, { volunteerName: name });
+      const claimToken = claimed.body.claimToken;
       for (const status of ['picked_up', 'in_transit', 'delivered']) {
-        const step = await h.call('PATCH', `/deliveries/${deliveryId}/status`, { status, volunteerName: name });
+        const step = await h.call('PATCH', `/deliveries/${deliveryId}/status`, {
+          status,
+          volunteerName: name,
+          claimToken,
+        });
         expect(step.status).toBe(200);
       }
     }
@@ -418,18 +470,174 @@ describe('delivery creation and partial deliveries', () => {
     const { request } = await seedApprovedRequest(h);
     const delivery = (await h.call('POST', '/deliveries', { requestId: request.id })).body.delivery;
 
-    const beforeClaim = await h.call('PATCH', `/deliveries/${delivery.id}/status`, { status: 'picked_up' });
+    const beforeClaim = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'picked_up',
+      volunteerName: 'Maya Chen',
+      claimToken: 'not-a-real-token',
+    });
     expect(beforeClaim.status).toBe(409);
     expect(beforeClaim.body.error.code).toBe('INVALID_STATUS_TRANSITION');
 
-    await h.call('POST', `/deliveries/${delivery.id}/claim`, { volunteerName: 'Maya Chen' });
+    const claimed = await h.call('POST', `/deliveries/${delivery.id}/claim`, { volunteerName: 'Maya Chen' });
+    const claimToken = claimed.body.claimToken;
     for (const status of ['picked_up', 'in_transit', 'delivered']) {
-      await h.call('PATCH', `/deliveries/${delivery.id}/status`, { status });
+      await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+        status,
+        volunteerName: 'Maya Chen',
+        claimToken,
+      });
     }
 
-    const afterDelivery = await h.call('PATCH', `/deliveries/${delivery.id}/status`, { status: 'delivered' });
+    const afterDelivery = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'delivered',
+      volunteerName: 'Maya Chen',
+      claimToken,
+    });
     expect(afterDelivery.status).toBe(409);
     expect(afterDelivery.body.error.code).toBe('INVALID_STATUS_TRANSITION');
+  });
+});
+
+describe('request rejection', () => {
+  let h;
+  beforeEach(() => {
+    h = makeHarness();
+  });
+
+  it('rejects a pending request without touching stock and records activity', async () => {
+    const donation = (await h.call('POST', '/donations', donationBody({ quantity: 10 }))).body.donation;
+    const request = (await h.call('POST', '/requests', requestBody())).body.request;
+
+    const rejected = await h.call('PATCH', `/requests/${request.id}`, {
+      status: 'rejected',
+      notes: 'Wait for the next stock drop.',
+    });
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.request).toMatchObject({ status: 'rejected', notes: 'Wait for the next stock drop.' });
+    expect(rejected.body.request).not.toHaveProperty('allocations');
+
+    const stored = await h.store.getRequest(request.id);
+    expect(stored.allocations).toEqual([]);
+    const afterDonation = (await h.call('GET', '/donations')).body.donations.find((d) => d.id === donation.id);
+    expect(afterDonation).toMatchObject({ available: 10, reserved: 0, delivered: 0 });
+
+    const stats = (await h.call('GET', '/dashboard/stats')).body;
+    expect(stats.totals).toMatchObject({ requestsRejected: 1, requestsPending: 0, requestsApproved: 0 });
+    expect(stats.recentActivity.map((entry) => entry.type)).toContain('request.rejected');
+  });
+
+  it('blocks approval, delivery creation and a second rejection for a rejected request', async () => {
+    await h.call('POST', '/donations', donationBody({ quantity: 10 }));
+    const request = (await h.call('POST', '/requests', requestBody())).body.request;
+    await h.call('PATCH', `/requests/${request.id}`, { status: 'rejected' });
+
+    const again = await h.call('PATCH', `/requests/${request.id}`, { status: 'rejected' });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('INVALID_STATUS_TRANSITION');
+
+    const approve = await h.call('PATCH', `/requests/${request.id}`, { status: 'approved' });
+    expect(approve.status).toBe(409);
+    expect(approve.body.error.code).toBe('INVALID_STATUS_TRANSITION');
+
+    const delivery = await h.call('POST', '/deliveries', { requestId: request.id });
+    expect(delivery.status).toBe(409);
+    expect(delivery.body.error.code).toBe('INVALID_STATUS_TRANSITION');
+  });
+});
+
+describe('admin and volunteer access control', () => {
+  let h;
+  beforeEach(() => {
+    h = makeHarness();
+  });
+
+  it('refuses admin actions without the admin key or with a wrong key', async () => {
+    const request = (await h.call('POST', '/requests', requestBody())).body.request;
+    const noKey = { 'x-admin-key': undefined };
+
+    const approveNoKey = await h.call('PATCH', `/requests/${request.id}`, { status: 'approved' }, noKey);
+    expect(approveNoKey.status).toBe(403);
+    expect(approveNoKey.body.error.code).toBe('ADMIN_REQUIRED');
+
+    const approveWrongKey = await h.call(
+      'PATCH',
+      `/requests/${request.id}`,
+      { status: 'approved' },
+      { 'x-admin-key': 'not-the-admin-key' },
+    );
+    expect(approveWrongKey.status).toBe(403);
+
+    const rejectNoKey = await h.call('PATCH', `/requests/${request.id}`, { status: 'rejected' }, noKey);
+    expect(rejectNoKey.status).toBe(403);
+
+    const editNoKey = await h.call('PATCH', `/requests/${request.id}`, { priority: 'urgent' }, noKey);
+    expect(editNoKey.status).toBe(403);
+
+    const stillPending = (await h.call('GET', '/requests')).body.requests[0];
+    expect(stillPending).toMatchObject({ status: 'pending', priority: 'high' });
+  });
+
+  it('refuses delivery creation without the admin key', async () => {
+    const { request } = await seedApprovedRequest(h);
+    const res = await h.call('POST', '/deliveries', { requestId: request.id }, { 'x-admin-key': undefined });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('ADMIN_REQUIRED');
+    expect((await h.call('GET', '/deliveries')).body.count).toBe(0);
+  });
+
+  it('fails closed when the server has no admin key configured', async () => {
+    const closed = makeHarness({ adminKey: '' });
+    const request = (await closed.call('POST', '/requests', requestBody())).body.request;
+    const res = await closed.call('PATCH', `/requests/${request.id}`, { status: 'approved' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('ADMIN_NOT_CONFIGURED');
+  });
+
+  it('requires the volunteer name and claim token and rejects another claimer', async () => {
+    const { request } = await seedApprovedRequest(h);
+    const delivery = (await h.call('POST', '/deliveries', { requestId: request.id })).body.delivery;
+    const claimed = await h.call('POST', `/deliveries/${delivery.id}/claim`, {
+      volunteerName: 'Maya Chen',
+      volunteerContact: 'maya@example.org',
+    });
+    const claimToken = claimed.body.claimToken;
+
+    // Omitting the name (the old bypass) is now rejected.
+    const noName = await h.call('PATCH', `/deliveries/${delivery.id}/status`, { status: 'picked_up', claimToken });
+    expect(noName.status).toBe(422);
+    expect(noName.body.error.details).toHaveProperty('volunteerName');
+
+    const noToken = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'picked_up',
+      volunteerName: 'Maya Chen',
+    });
+    expect(noToken.status).toBe(422);
+    expect(noToken.body.error.details).toHaveProperty('claimToken');
+
+    // Another volunteer cannot move Maya's delivery, even with the right name format.
+    const otherName = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'picked_up',
+      volunteerName: 'Sam Patel',
+      claimToken,
+    });
+    expect(otherName.status).toBe(403);
+    expect(otherName.body.error.code).toBe('NOT_YOUR_DELIVERY');
+
+    const otherToken = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'picked_up',
+      volunteerName: 'Maya Chen',
+      claimToken: 'stolen-or-made-up-token',
+    });
+    expect(otherToken.status).toBe(403);
+
+    // The real claimer can still move it forward.
+    const ok = await h.call('PATCH', `/deliveries/${delivery.id}/status`, {
+      status: 'picked_up',
+      volunteerName: 'maya chen',
+      claimToken,
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body.delivery.status).toBe('picked_up');
   });
 });
 

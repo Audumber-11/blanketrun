@@ -30,6 +30,7 @@ export function createLambdaHandler({ routes }) {
     cachedApp = createApp({
       store: new DynamoStore({ client, tableName }),
       corsOrigin: process.env.CORS_ORIGIN || '*',
+      adminKey: process.env.ADMIN_KEY || '',
       logger: console,
       routes,
     });
@@ -53,6 +54,7 @@ export function createLambdaHandler({ routes }) {
         path,
         query,
         body: body ?? undefined,
+        headers: event.headers || {},
         requestId,
       });
     } catch (error) {

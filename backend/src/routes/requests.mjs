@@ -7,6 +7,7 @@ import {
   toPublicRequest,
 } from '../domain/requests.mjs';
 import { recordActivity } from '../lib/activity.mjs';
+import { requireAdmin } from '../lib/auth.mjs';
 import { badRequest, conflict, notFound, validationError } from '../lib/errors.mjs';
 import { isPlainObject } from '../lib/validate.mjs';
 
@@ -44,7 +45,8 @@ async function createRequest(ctx, { body }) {
   return { status: 201, body: { request: toPublicRequest(saved) } };
 }
 
-async function updateRequest(ctx, { params, body }) {
+async function updateRequest(ctx, { params, body, headers }) {
+  requireAdmin({ headers, adminKey: ctx.adminKey });
   const existing = await ctx.store.getRequest(params.id);
   if (!existing) throw notFound('Request');
   if (!isPlainObject(body)) {
@@ -54,11 +56,32 @@ async function updateRequest(ctx, { params, body }) {
   const now = ctx.now();
 
   if (body.status !== undefined) {
-    if (body.status !== 'approved') {
+    if (body.status !== 'approved' && body.status !== 'rejected') {
       throw conflict(
         'INVALID_STATUS_TRANSITION',
-        'Only "approved" can be set by hand. "partially_fulfilled" and "fulfilled" follow deliveries.',
+        'Only "approved" or "rejected" can be set by hand. "partially_fulfilled" and "fulfilled" follow deliveries.',
       );
+    }
+    if (body.status === 'rejected') {
+      if (existing.status !== 'pending') {
+        throw conflict(
+          'INVALID_STATUS_TRANSITION',
+          `Only pending requests can be rejected. This request is ${existing.status}.`,
+        );
+      }
+      const edited = applyRequestFields(existing, body, { now });
+      const rejected = { ...edited, status: 'rejected', updatedAt: now };
+      const saved = await ctx.store.updateRequest(rejected, { expectedUpdatedAt: existing.updatedAt });
+
+      await recordActivity(ctx, {
+        type: 'request.rejected',
+        message: `Admin rejected ${saved.shelterName}'s request for ${requestItemsLabel(saved.items)}.`,
+        actor: 'Admin',
+        meta: { requestId: saved.id },
+        now,
+      });
+
+      return { status: 200, body: { request: toPublicRequest(saved) } };
     }
     if (existing.status !== 'pending') {
       throw conflict(

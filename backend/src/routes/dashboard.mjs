@@ -37,6 +37,7 @@ async function getStats(ctx) {
     requests: requests.length,
     requestsPending: 0,
     requestsApproved: 0,
+    requestsRejected: 0,
     requestsPartiallyFulfilled: 0,
     requestsFulfilled: 0,
     deliveries: deliveries.length,
@@ -68,6 +69,7 @@ async function getStats(ctx) {
   for (const request of requests) {
     if (request.status === 'pending') totals.requestsPending += 1;
     else if (request.status === 'approved') totals.requestsApproved += 1;
+    else if (request.status === 'rejected') totals.requestsRejected += 1;
     else if (request.status === 'partially_fulfilled') totals.requestsPartiallyFulfilled += 1;
     else if (request.status === 'fulfilled') totals.requestsFulfilled += 1;
 

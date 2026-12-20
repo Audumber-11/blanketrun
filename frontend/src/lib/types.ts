@@ -54,7 +54,7 @@ export interface DonationPatch {
 }
 
 export type RequestPriority = 'low' | 'medium' | 'high' | 'urgent';
-export type RequestStatus = 'pending' | 'approved' | 'partially_fulfilled' | 'fulfilled';
+export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'partially_fulfilled' | 'fulfilled';
 
 export interface RequestItem {
   itemType: ItemType;
@@ -125,4 +125,47 @@ export interface DeliveriesResponse {
 export interface ClaimInput {
   volunteerName: string;
   volunteerContact?: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  type: string;
+  message: string;
+  actor: string;
+  isSample: boolean;
+  createdAt: string;
+}
+
+export interface ItemTypeStats {
+  itemType: ItemType;
+  collected: number;
+  available: number;
+  reserved: number;
+  delivered: number;
+  requested: number;
+}
+
+export interface DashboardStats {
+  totals: {
+    donations: number;
+    itemsTotal: number;
+    itemsAvailable: number;
+    itemsReserved: number;
+    itemsDelivered: number;
+    requests: number;
+    requestsPending: number;
+    requestsApproved: number;
+    requestsRejected: number;
+    requestsPartiallyFulfilled: number;
+    requestsFulfilled: number;
+    deliveries: number;
+    deliveriesAvailable: number;
+    deliveriesInProgress: number;
+    deliveriesCompleted: number;
+    sheltersServed: number;
+  };
+  volunteers: { active: number };
+  byItemType: ItemTypeStats[];
+  recentActivity: ActivityEntry[];
+  containsSampleData: boolean;
 }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from './components/ui/Toast';
+import AdminDashboard from './pages/AdminDashboard';
 import AppHome from './pages/AppHome';
 import DonorInventory from './pages/DonorInventory';
 import Landing from './pages/Landing';
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/app/donations" element={<DonorInventory />} />
           <Route path="/app/requests" element={<ShelterRequests />} />
           <Route path="/app/deliveries" element={<VolunteerDelivery />} />
+          <Route path="/app/admin" element={<AdminDashboard />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </ToastProvider>

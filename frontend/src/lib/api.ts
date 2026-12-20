@@ -1,5 +1,6 @@
 import type {
   ClaimInput,
+  DashboardStats,
   DeliveriesResponse,
   Delivery,
   DeliveryStatus,
@@ -20,6 +21,29 @@ import type {
 const RAW_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.trim() || '/api';
 const BASE = RAW_BASE.replace(/\/+$/, '');
 const TIMEOUT_MS = 15000;
+
+/** True when the app talks to the Vite dev proxy (local API server). */
+export const IS_LOCAL_API = RAW_BASE === '/api';
+
+const ADMIN_KEY_STORAGE = 'blanketrun.adminKey';
+
+/** The admin key is kept in sessionStorage only, never in the bundle or localStorage. */
+export function readStoredAdminKey(): string {
+  try {
+    return window.sessionStorage.getItem(ADMIN_KEY_STORAGE) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeStoredAdminKey(key: string): void {
+  try {
+    if (key) window.sessionStorage.setItem(ADMIN_KEY_STORAGE, key);
+    else window.sessionStorage.removeItem(ADMIN_KEY_STORAGE);
+  } catch {
+    // Storage can be blocked in some browsers. The key still works for this page.
+  }
+}
 
 export class ApiError extends Error {
   status: number;
@@ -106,8 +130,34 @@ export interface DeliveryFilters {
   status?: DeliveryStatus | 'all';
 }
 
+export interface RequestAdminPatch {
+  status?: 'approved' | 'rejected';
+  priority?: import('./types').RequestPriority;
+  notes?: string;
+}
+
+export interface CreateDeliveryInput {
+  requestId: string;
+  items?: Array<{ itemType: ItemType; quantity: number }>;
+  notes?: string;
+}
+
+export interface StatusUpdateInput {
+  status: ManualDeliveryStatus;
+  volunteerName: string;
+  claimToken: string;
+}
+
+function adminHeaders(adminKey: string): Record<string, string> {
+  return { 'x-admin-key': adminKey };
+}
+
 export const api = {
   health: () => request<{ status: string }>('/health'),
+
+  getStats() {
+    return request<DashboardStats>('/dashboard/stats');
+  },
 
   listDonations(filters: DonationFilters = {}) {
     const params = new URLSearchParams();
@@ -152,17 +202,33 @@ export const api = {
     return request<DeliveriesResponse>(`/deliveries${query ? `?${query}` : ''}`);
   },
 
+  updateRequest(id: string, patch: RequestAdminPatch, adminKey: string) {
+    return request<{ request: ShelterRequest }>(`/requests/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: adminHeaders(adminKey),
+      body: JSON.stringify(patch),
+    });
+  },
+
+  createDelivery(input: CreateDeliveryInput, adminKey: string) {
+    return request<{ delivery: Delivery }>('/deliveries', {
+      method: 'POST',
+      headers: adminHeaders(adminKey),
+      body: JSON.stringify(input),
+    });
+  },
+
   claimDelivery(id: string, input: ClaimInput) {
-    return request<{ delivery: Delivery }>(`/deliveries/${encodeURIComponent(id)}/claim`, {
+    return request<{ delivery: Delivery; claimToken: string }>(`/deliveries/${encodeURIComponent(id)}/claim`, {
       method: 'POST',
       body: JSON.stringify(input),
     });
   },
 
-  updateDeliveryStatus(id: string, status: ManualDeliveryStatus, volunteerName?: string) {
+  updateDeliveryStatus(id: string, input: StatusUpdateInput) {
     return request<{ delivery: Delivery }>(`/deliveries/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
-      body: JSON.stringify(volunteerName ? { status, volunteerName } : { status }),
+      body: JSON.stringify(input),
     });
   },
 };

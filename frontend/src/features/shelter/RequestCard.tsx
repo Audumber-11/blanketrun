@@ -14,6 +14,7 @@ import { ItemIcon } from '../donations/ItemIcon';
 const STATUS_TONES = {
   pending: 'wheat',
   approved: 'forest',
+  rejected: 'danger',
   partially_fulfilled: 'ember',
   fulfilled: 'forest',
 } as const satisfies Record<RequestStatus, string>;

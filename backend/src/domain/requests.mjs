@@ -15,7 +15,7 @@ import { isPlainObject, readEnum, readText } from '../lib/validate.mjs';
 import { ITEM_TYPES, MAX_QUANTITY, itemCountLabel } from './inventory.mjs';
 
 export const REQUEST_PRIORITIES = Object.freeze(['low', 'medium', 'high', 'urgent']);
-export const REQUEST_STATUSES = Object.freeze(['pending', 'approved', 'partially_fulfilled', 'fulfilled']);
+export const REQUEST_STATUSES = Object.freeze(['pending', 'approved', 'rejected', 'partially_fulfilled', 'fulfilled']);
 export const MAX_REQUEST_LINES = 10;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

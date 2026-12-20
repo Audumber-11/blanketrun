@@ -47,6 +47,7 @@ export const REQUEST_PRIORITY_LABELS: Record<RequestPriority, string> = {
 export const REQUEST_STATUSES: RequestStatus[] = [
   'pending',
   'approved',
+  'rejected',
   'partially_fulfilled',
   'fulfilled',
 ];
@@ -54,6 +55,7 @@ export const REQUEST_STATUSES: RequestStatus[] = [
 export const REQUEST_STATUS_LABELS: Record<RequestStatus, string> = {
   pending: 'Pending',
   approved: 'Approved',
+  rejected: 'Rejected',
   partially_fulfilled: 'Partially fulfilled',
   fulfilled: 'Fulfilled',
 };

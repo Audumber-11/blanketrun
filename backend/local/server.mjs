@@ -96,7 +96,9 @@ function sendJson(res, statusCode, payload) {
 }
 
 const { store, mode, isMemory } = buildStore();
-const app = createApp({ store, corsOrigin: process.env.CORS_ORIGIN || '*' });
+// Local demo admin key. Production sets ADMIN_KEY from the SAM parameter.
+const adminKey = process.env.ADMIN_KEY || 'local-admin-key';
+const app = createApp({ store, corsOrigin: process.env.CORS_ORIGIN || '*', adminKey });
 
 if (isMemory && process.env.SEED_DEMO_DATA !== 'false') {
   const created = await seedDemoDonations(store);
@@ -134,6 +136,7 @@ const server = http.createServer(async (req, res) => {
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
       body: raw === '' ? undefined : raw,
+      headers: req.headers,
       requestId,
     });
 

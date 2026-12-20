@@ -12,11 +12,24 @@ function makeHarness() {
   // Each call advances one second so updatedAt values are unique.
   const now = () => new Date(start + (tick += 1000)).toISOString();
   const newId = () => `00000000-0000-4000-8000-${String((idCounter += 1)).padStart(12, '0')}`;
-  const app = createApp({ store, corsOrigin: 'https://app.example', now, newId, logger: silentLogger });
+  const app = createApp({
+    store,
+    corsOrigin: 'https://app.example',
+    adminKey: 'test-admin-key-1234',
+    now,
+    newId,
+    logger: silentLogger,
+  });
 
   async function call(method, path, body) {
     const raw = body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body));
-    const response = await app.handle({ method, path, body: raw, requestId: 'test-request' });
+    const response = await app.handle({
+      method,
+      path,
+      body: raw,
+      headers: { 'x-admin-key': 'test-admin-key-1234' },
+      requestId: 'test-request',
+    });
     return {
       status: response.statusCode,
       headers: response.headers,
@@ -317,6 +330,7 @@ describe('GET /dashboard/stats (donation numbers)', () => {
       requests: 0,
       requestsPending: 0,
       requestsApproved: 0,
+      requestsRejected: 0,
       requestsPartiallyFulfilled: 0,
       requestsFulfilled: 0,
       deliveries: 0,

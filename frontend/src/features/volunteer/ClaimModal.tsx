@@ -18,7 +18,7 @@ interface ClaimModalProps {
   delivery: Delivery;
   defaultName: string;
   onClose: () => void;
-  onClaimed: (delivery: Delivery, volunteerName: string) => void;
+  onClaimed: (delivery: Delivery, volunteerName: string, claimToken: string) => void;
 }
 
 export function ClaimModal({ delivery, defaultName, onClose, onClaimed }: ClaimModalProps) {
@@ -51,7 +51,7 @@ export function ClaimModal({ delivery, defaultName, onClose, onClaimed }: ClaimM
         volunteerName: name,
         volunteerContact: contact,
       });
-      onClaimed(response.delivery, name);
+      onClaimed(response.delivery, name, response.claimToken);
     } catch (error) {
       if (error instanceof ApiError) {
         const details = error.details ?? {};

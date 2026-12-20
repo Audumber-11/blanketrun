@@ -184,25 +184,28 @@ export function planClaim(existing, claim, { now }) {
     ...existing,
     status: 'claimed',
     claimedBy: claim.claimedBy,
+    claimToken: claim.claimToken,
     claimedAt: now,
     updatedAt: now,
     statusHistory: [...existing.statusHistory, { status: 'claimed', at: now }],
   };
 }
 
-/** Validate the status update body. */
+/**
+ * Validate the status update body.
+ * The volunteer name and the claim token are both required. The name alone is
+ * not proof of identity; the token is issued by the server on claim.
+ */
 export function buildStatusUpdate(input) {
   if (!isPlainObject(input)) {
     throw validationError({ body: 'Send a JSON object.' }, 'Request body must be a JSON object.');
   }
   const errors = {};
   const status = readEnum(input, 'status', 'Status', MANUAL_DELIVERY_STATUSES, errors);
-  let volunteerName;
-  if (input.volunteerName !== undefined && input.volunteerName !== null) {
-    volunteerName = readText(input, 'volunteerName', 'Volunteer name', { errors, min: 2, max: 80 });
-  }
+  const volunteerName = readText(input, 'volunteerName', 'Volunteer name', { errors, min: 2, max: 80 });
+  const claimToken = readText(input, 'claimToken', 'Claim token', { errors, min: 8, max: 128 });
   if (Object.keys(errors).length > 0) throw validationError(errors);
-  return { status, volunteerName };
+  return { status, volunteerName, claimToken };
 }
 
 /**
@@ -210,25 +213,32 @@ export function buildStatusUpdate(input) {
  * Throws 409 for skipped or repeated steps, 403 when another volunteer tries
  * to update someone else's claimed delivery.
  */
-export function planStatusChange(existing, { status, volunteerName }, { now }) {
+export function planStatusChange(existing, { status, volunteerName, claimToken }, { now }) {
   if (existing.status === 'delivered') {
     throw conflict('INVALID_STATUS_TRANSITION', 'This delivery is already delivered.');
   }
   if (existing.status === 'available') {
     throw conflict('INVALID_STATUS_TRANSITION', 'Claim this delivery before you update its status.');
   }
+
+  // Identity is checked before the transition rules: another volunteer must
+  // never learn which steps are allowed on someone else's delivery.
+  const claimer = (existing.claimedBy?.name ?? '').trim().toLowerCase();
+  if (
+    !existing.claimedBy ||
+    typeof volunteerName !== 'string' ||
+    claimer !== volunteerName.trim().toLowerCase() ||
+    !tokensMatch(existing.claimToken, claimToken)
+  ) {
+    throw forbidden('NOT_YOUR_DELIVERY', 'Only the volunteer who claimed this delivery can update it.');
+  }
+
   const expected = NEXT_DELIVERY_STATUS[existing.status];
   if (status !== expected) {
     throw conflict(
       'INVALID_STATUS_TRANSITION',
       `A delivery that is ${existing.status.replace('_', ' ')} can only move to ${expected.replace('_', ' ')}.`,
     );
-  }
-  if (volunteerName !== undefined) {
-    const claimer = (existing.claimedBy?.name ?? '').trim().toLowerCase();
-    if (claimer !== volunteerName.trim().toLowerCase()) {
-      throw forbidden('NOT_YOUR_DELIVERY', 'Only the volunteer who claimed this delivery can update it.');
-    }
   }
 
   const next = {
@@ -303,6 +313,17 @@ export function planDeliveryCompletion(delivery, request, donations, { now }) {
   };
 }
 
+/** Constant-time comparison for claim tokens. */
+function tokensMatch(expected, supplied) {
+  if (typeof expected !== 'string' || typeof supplied !== 'string') return false;
+  if (expected.length === 0 || expected.length !== supplied.length) return false;
+  let diff = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    diff |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
+  }
+  return diff === 0;
+}
+
 /** "4 blankets, 2 winter kits" */
 export function deliveryItemsLabel(items) {
   return items.map((item) => itemCountLabel(item.itemType, item.quantity)).join(', ');
@@ -313,7 +334,7 @@ export function deliveryItemsLabel(items) {
  * Missing optional fields are normalised to null so every store returns the same shape.
  */
 export function toPublicDelivery(delivery) {
-  const { statusHistory, ...rest } = delivery;
+  const { statusHistory, claimToken, ...rest } = delivery;
   return {
     ...rest,
     claimedBy: delivery.claimedBy ? { name: delivery.claimedBy.name } : null,

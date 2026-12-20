@@ -21,13 +21,17 @@ export function SiteFooter() {
             <li><a href="#roles" className="text-ivory-100/80 transition hover:text-ivory-50">Who it is for</a></li>
             <li><Link to="/app" className="text-ivory-100/80 transition hover:text-ivory-50">Demo workspace</Link></li>
             <li><Link to="/app/donations" className="text-ivory-100/80 transition hover:text-ivory-50">Donation inventory</Link></li>
+            <li><Link to="/app/requests" className="text-ivory-100/80 transition hover:text-ivory-50">Shelter requests</Link></li>
+            <li><Link to="/app/deliveries" className="text-ivory-100/80 transition hover:text-ivory-50">Volunteer deliveries</Link></li>
+            <li><Link to="/app/admin" className="text-ivory-100/80 transition hover:text-ivory-50">Admin dashboard</Link></li>
           </ul>
         </div>
 
         <div>
           <h2 className="text-xs font-semibold tracking-[0.16em] text-ivory-100/50 uppercase">Good to know</h2>
           <ul className="mt-4 space-y-2.5 text-sm leading-relaxed text-ivory-100/75">
-            <li>Demo mode has no sign-in yet.</li>
+            <li>Demo mode: admin actions need an access key.</li>
+            <li>Volunteers get a private claim token for each route.</li>
             <li>Sample data is always labelled.</li>
             <li>Serverless by design on AWS.</li>
           </ul>

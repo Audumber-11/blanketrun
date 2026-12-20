@@ -15,6 +15,11 @@ Parameters:
     Type: String
     Default: BlanketRun
     Description: Name of the DynamoDB table.
+  AdminKey:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: Secret key that the Admin dashboard sends in the x-admin-key header for approve, reject and delivery creation.
 
 Globals:
   Function:
@@ -83,6 +88,7 @@ Resources:
           - OPTIONS
         AllowHeaders:
           - content-type
+          - x-admin-key
         MaxAge: 600
       # Small throttle limits cap runaway usage and cost if the URL is abused.
       DefaultRouteSettings:
@@ -138,6 +144,11 @@ Resources:
       CodeUri: src
       Handler: handlers/requests.handler
       Description: BlanketRun shelter requests API (list, create, approve with stock reservation)
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BlanketRunTable
+          CORS_ORIGIN: !Ref CorsOrigin
+          ADMIN_KEY: !Ref AdminKey
       Events:
         ListRequests:
           Type: HttpApi
@@ -180,6 +191,11 @@ Resources:
       CodeUri: src
       Handler: handlers/deliveries.handler
       Description: BlanketRun deliveries API (create, claim, status updates)
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BlanketRunTable
+          CORS_ORIGIN: !Ref CorsOrigin
+          ADMIN_KEY: !Ref AdminKey
       Events:
         ListDeliveries:
           Type: HttpApi

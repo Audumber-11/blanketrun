@@ -13,6 +13,7 @@ coverage/
 
 # SAM deploy answers (may contain account-specific values)
 samconfig.toml
+.admin-key
 
 # local tool folder
 .freebuff/

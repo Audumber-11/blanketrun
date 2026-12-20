@@ -14,8 +14,17 @@
 
 param(
     [Parameter(Mandatory = $true)]
-    [string]$ApiUrl
+    [string]$ApiUrl,
+    [string]$AdminKey = ''
 )
+
+if ([string]::IsNullOrWhiteSpace($AdminKey)) {
+    if ($ApiUrl -match '127\.0\.0\.1|localhost') {
+        $AdminKey = 'local-admin-key'
+    } else {
+        throw "An admin access key is required for deployed APIs. Pass -AdminKey."
+    }
+}
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -31,6 +40,9 @@ function Invoke-Api {
 
     $uri = "$ApiUrl$Path"
     $headers = @{ Accept = 'application/json' }
+    if (-not [string]::IsNullOrWhiteSpace($AdminKey)) {
+        $headers['x-admin-key'] = $AdminKey
+    }
     $json = $null
     if ($null -ne $Body) {
         $json = $Body | ConvertTo-Json -Depth 10 -Compress
@@ -142,8 +154,10 @@ try {
         volunteerName    = 'Maya Chen'
         volunteerContact = 'maya@example.org'
     }
+    $claimToken = $claimRes.claimToken
     Assert-True ($claimRes.delivery.status -eq 'claimed') 'delivery is claimed'
     Assert-True ($claimRes.delivery.claimedBy.name -eq 'Maya Chen') 'claimedBy shows the volunteer name'
+    Assert-True (-not [string]::IsNullOrWhiteSpace($claimToken)) 'claim returns a private claim token'
     Write-Step 'POST /deliveries/{id}/claim (Maya Chen)'
 
     # 7. Duplicate claim is blocked by the conditional write
@@ -154,7 +168,11 @@ try {
     Write-Step 'POST /deliveries/{id}/claim again -> 409 DELIVERY_ALREADY_CLAIMED (duplicate claim blocked)'
 
     # 8. Status flow cannot be skipped
-    $skipped = Invoke-Api -Method PATCH -Path "/deliveries/$($delivery.id)/status" -Expect @(409) -Body @{ status = 'in_transit' }
+    $skipped = Invoke-Api -Method PATCH -Path "/deliveries/$($delivery.id)/status" -Expect @(409) -Body @{
+        status        = 'in_transit'
+        volunteerName = 'Maya Chen'
+        claimToken    = $claimToken
+    }
     Assert-True ($skipped.error.code -eq 'INVALID_STATUS_TRANSITION') 'skipping picked_up is rejected'
     Write-Step 'PATCH /deliveries/{id}/status skip step -> 409 INVALID_STATUS_TRANSITION'
 
@@ -163,6 +181,7 @@ try {
         $step = Invoke-Api -Method PATCH -Path "/deliveries/$($delivery.id)/status" -Body @{
             status        = $status
             volunteerName = 'Maya Chen'
+            claimToken    = $claimToken
         }
         Assert-True ($step.delivery.status -eq $status) "delivery moved to $status"
     }

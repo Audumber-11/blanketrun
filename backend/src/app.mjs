@@ -9,6 +9,7 @@
  * `routes` selects which route groups to mount, so each Lambda function
  * exposes only its own endpoints.
  */
+import { normalizeHeaders } from './lib/auth.mjs';
 import { AppError, badRequest } from './lib/errors.mjs';
 import { createRouter } from './router.mjs';
 import { registerDashboardRoutes } from './routes/dashboard.mjs';
@@ -30,6 +31,7 @@ export const ALL_ROUTE_GROUPS = Object.freeze(Object.keys(ROUTE_GROUPS));
 export function createApp({
   store,
   corsOrigin = '*',
+  adminKey = '',
   now = () => new Date().toISOString(),
   newId = () => crypto.randomUUID(),
   logger = console,
@@ -37,7 +39,7 @@ export function createApp({
 } = {}) {
   if (!store) throw new Error('createApp needs a store.');
 
-  const context = { store, now, newId, logger };
+  const context = { store, now, newId, logger, adminKey };
   const router = createRouter();
 
   router.add('GET', '/health', async () => ({ status: 200, body: { status: 'ok' } }));
@@ -51,6 +53,7 @@ export function createApp({
     const method = String(request.method || 'GET').toUpperCase();
     const requestId = request.requestId || 'local';
     const { pathname, query } = splitRequest(request);
+    const incomingHeaders = normalizeHeaders(request.headers);
     const headers = {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
@@ -74,6 +77,7 @@ export function createApp({
         params: matched.params,
         query,
         body,
+        headers: incomingHeaders,
         requestId,
       });
 

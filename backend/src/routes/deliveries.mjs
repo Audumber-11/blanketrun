@@ -10,6 +10,7 @@ import {
   toPublicDelivery,
 } from '../domain/deliveries.mjs';
 import { recordActivity } from '../lib/activity.mjs';
+import { requireAdmin } from '../lib/auth.mjs';
 import { badRequest, notFound, validationError } from '../lib/errors.mjs';
 import { isPlainObject, multiLine } from '../lib/validate.mjs';
 
@@ -34,7 +35,8 @@ async function listDeliveries(ctx, { query }) {
   return { status: 200, body: { deliveries, count: deliveries.length } };
 }
 
-async function createDelivery(ctx, { body }) {
+async function createDelivery(ctx, { body, headers }) {
+  requireAdmin({ headers, adminKey: ctx.adminKey });
   if (!isPlainObject(body)) {
     throw validationError({ body: 'Send a JSON object.' }, 'Request body must be a JSON object.');
   }
@@ -85,13 +87,16 @@ async function claimDelivery(ctx, { params, body }) {
 
   const now = ctx.now();
   const claim = buildClaim(body, { now });
+  // The claim token is the volunteer's proof of identity for later status
+  // updates. It is generated on the server and only returned to the claimer.
+  const claimToken = ctx.newId();
 
   // Friendly pre-check with a public error. The store repeats the check
   // atomically with a condition expression, which is what stops two racing
   // volunteers from both claiming the same delivery.
-  planClaim(existing, claim, { now });
+  planClaim(existing, { ...claim, claimToken }, { now });
 
-  const saved = await ctx.store.claimDelivery(params.id, { claimedBy: claim.claimedBy, claimedAt: now });
+  const saved = await ctx.store.claimDelivery(params.id, { claimedBy: claim.claimedBy, claimedAt: now, claimToken });
 
   await recordActivity(ctx, {
     type: 'delivery.claimed',
@@ -101,7 +106,7 @@ async function claimDelivery(ctx, { params, body }) {
     now,
   });
 
-  return { status: 200, body: { delivery: toPublicDelivery(saved) } };
+  return { status: 200, body: { delivery: toPublicDelivery(saved), claimToken } };
 }
 
 async function updateDeliveryStatus(ctx, { params, body }) {

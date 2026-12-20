@@ -78,6 +78,7 @@ function claimedDelivery(overrides = {}) {
   return delivery({
     status: 'claimed',
     claimedBy: { name: 'Maya Chen', contact: 'maya@example.org' },
+    claimToken: 'claim-token-maya',
     claimedAt: NOW,
     updatedAt: NOW,
     statusHistory: [
@@ -236,14 +237,17 @@ describe('buildClaim and planClaim', () => {
 
   it('moves an available delivery to claimed and appends history', () => {
     const claim = buildClaim({ volunteerName: 'Maya Chen', volunteerContact: 'maya@example.org' }, { now: NOW });
-    const next = planClaim(delivery(), claim, { now: NOW });
+    const next = planClaim(delivery(), { ...claim, claimToken: 'claim-token-maya' }, { now: NOW });
 
     expect(next).toMatchObject({
       status: 'claimed',
       claimedBy: { name: 'Maya Chen', contact: 'maya@example.org' },
+      claimToken: 'claim-token-maya',
       claimedAt: NOW,
       updatedAt: NOW,
     });
+    // The public shape must never expose the claim token.
+    expect(toPublicDelivery(next)).not.toHaveProperty('claimToken');
     expect(next.statusHistory).toEqual([
       { status: 'available', at: CREATED },
       { status: 'claimed', at: NOW },
@@ -273,26 +277,40 @@ describe('buildClaim and planClaim', () => {
 });
 
 describe('buildStatusUpdate and planStatusChange', () => {
-  it('accepts only picked_up, in_transit or delivered', () => {
-    expect(buildStatusUpdate({ status: 'picked_up' })).toEqual({ status: 'picked_up', volunteerName: undefined });
-    expect(buildStatusUpdate({ status: 'delivered', volunteerName: ' Maya Chen ' })).toEqual({
-      status: 'delivered',
-      volunteerName: 'Maya Chen',
-    });
+  const identity = { volunteerName: 'Maya Chen', claimToken: 'claim-token-maya' };
+
+  it('accepts only picked_up, in_transit or delivered and requires name plus claim token', () => {
+    expect(
+      buildStatusUpdate({ status: 'picked_up', volunteerName: ' Maya Chen ', claimToken: ' claim-token-maya ' }),
+    ).toEqual({ status: 'picked_up', volunteerName: 'Maya Chen', claimToken: 'claim-token-maya' });
     for (const status of ['claimed', 'available', 'lost', undefined]) {
-      expect(catchError(() => buildStatusUpdate({ status }))).toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+      expect(catchError(() => buildStatusUpdate({ status, ...identity }))).toMatchObject({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      });
     }
+    // Missing name or missing/short token must fail validation.
+    expect(catchError(() => buildStatusUpdate({ status: 'picked_up', claimToken: 'claim-token-maya' }))).toMatchObject({
+      status: 422,
+    });
+    expect(catchError(() => buildStatusUpdate({ status: 'picked_up', volunteerName: 'Maya Chen' }))).toMatchObject({
+      status: 422,
+    });
+    expect(
+      catchError(() => buildStatusUpdate({ status: 'picked_up', volunteerName: 'Maya Chen', claimToken: 'short' })),
+    ).toMatchObject({ status: 422 });
+    expect(catchError(() => buildStatusUpdate(null))).toMatchObject({ status: 422 });
   });
 
   it('moves claimed -> picked_up -> in_transit -> delivered in order', () => {
-    const pickedUp = planStatusChange(claimedDelivery(), { status: 'picked_up' }, { now: NOW });
+    const pickedUp = planStatusChange(claimedDelivery(), { status: 'picked_up', ...identity }, { now: NOW });
     expect(pickedUp.status).toBe('picked_up');
     expect(pickedUp.deliveredAt).toBeNull();
 
-    const inTransit = planStatusChange(pickedUp, { status: 'in_transit' }, { now: NOW });
+    const inTransit = planStatusChange(pickedUp, { status: 'in_transit', ...identity }, { now: NOW });
     expect(inTransit.status).toBe('in_transit');
 
-    const delivered = planStatusChange(inTransit, { status: 'delivered' }, { now: NOW });
+    const delivered = planStatusChange(inTransit, { status: 'delivered', ...identity }, { now: NOW });
     expect(delivered.status).toBe('delivered');
     expect(delivered.deliveredAt).toBe(NOW);
     expect(delivered.statusHistory.map((entry) => entry.status)).toEqual([
@@ -305,28 +323,57 @@ describe('buildStatusUpdate and planStatusChange', () => {
   });
 
   it('rejects skipped steps, unclaimed deliveries and changes after delivery', () => {
-    expect(catchError(() => planStatusChange(claimedDelivery(), { status: 'in_transit' }, { now: NOW }))).toMatchObject({
+    expect(
+      catchError(() => planStatusChange(claimedDelivery(), { status: 'in_transit', ...identity }, { now: NOW })),
+    ).toMatchObject({
       status: 409,
       code: 'INVALID_STATUS_TRANSITION',
     });
-    expect(catchError(() => planStatusChange(delivery(), { status: 'picked_up' }, { now: NOW }))).toMatchObject({
-      status: 409,
-      code: 'INVALID_STATUS_TRANSITION',
-    });
+    expect(
+      catchError(() => planStatusChange(delivery(), { status: 'picked_up', ...identity }, { now: NOW })),
+    ).toMatchObject({ status: 409, code: 'INVALID_STATUS_TRANSITION' });
     expect(catchError(() =>
-      planStatusChange(claimedDelivery({ status: 'delivered', deliveredAt: NOW }), { status: 'delivered' }, { now: NOW }),
+      planStatusChange(
+        claimedDelivery({ status: 'delivered', deliveredAt: NOW }),
+        { status: 'delivered', ...identity },
+        { now: NOW },
+      ),
     )).toMatchObject({ status: 409, code: 'INVALID_STATUS_TRANSITION' });
   });
 
   it('returns 403 when a different volunteer tries to update the delivery', () => {
     expect(catchError(() =>
-      planStatusChange(claimedDelivery(), { status: 'picked_up', volunteerName: 'Sam Patel' }, { now: NOW }),
+      planStatusChange(claimedDelivery(), { status: 'picked_up', volunteerName: 'Sam Patel', claimToken: 'claim-token-maya' }, { now: NOW }),
     )).toMatchObject({ status: 403, code: 'NOT_YOUR_DELIVERY' });
 
     // Matching is case-insensitive and ignores surrounding spaces.
     expect(
-      planStatusChange(claimedDelivery(), { status: 'picked_up', volunteerName: '  maya chen ' }, { now: NOW }).status,
+      planStatusChange(
+        claimedDelivery(),
+        { status: 'picked_up', volunteerName: '  maya chen ', claimToken: 'claim-token-maya' },
+        { now: NOW },
+      ).status,
     ).toBe('picked_up');
+  });
+
+  it('rejects missing name, missing token, wrong token and deliveries claimed without a token', () => {
+    // Omitting the name is the old bypass: it must now be refused.
+    expect(catchError(() =>
+      planStatusChange(claimedDelivery(), { status: 'picked_up', claimToken: 'claim-token-maya' }, { now: NOW }),
+    )).toMatchObject({ status: 403, code: 'NOT_YOUR_DELIVERY' });
+
+    expect(catchError(() =>
+      planStatusChange(claimedDelivery(), { status: 'picked_up', volunteerName: 'Maya Chen' }, { now: NOW }),
+    )).toMatchObject({ status: 403, code: 'NOT_YOUR_DELIVERY' });
+
+    expect(catchError(() =>
+      planStatusChange(claimedDelivery(), { status: 'picked_up', volunteerName: 'Maya Chen', claimToken: 'another-token-9999' }, { now: NOW }),
+    )).toMatchObject({ status: 403, code: 'NOT_YOUR_DELIVERY' });
+
+    // A legacy claimed delivery with no stored token cannot be advanced.
+    expect(catchError(() =>
+      planStatusChange(claimedDelivery({ claimToken: undefined }), { status: 'picked_up', ...identity }, { now: NOW }),
+    )).toMatchObject({ status: 403, code: 'NOT_YOUR_DELIVERY' });
   });
 });
 

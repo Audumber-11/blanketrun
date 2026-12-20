@@ -8,6 +8,7 @@ const NAV = [
   { to: '/app/donations', label: 'Donations', end: false },
   { to: '/app/requests', label: 'Requests', end: false },
   { to: '/app/deliveries', label: 'Deliveries', end: false },
+  { to: '/app/admin', label: 'Admin', end: false },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -26,7 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
           </div>
 
-          <nav aria-label="Workspace" className="flex items-center gap-1 sm:gap-1.5">
+          <nav aria-label="Workspace" className="flex max-w-full items-center gap-1 overflow-x-auto sm:gap-1.5">
             {NAV.map((item) => (
               <NavLink
                 key={item.to}
@@ -34,7 +35,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-full px-3 py-1.5 text-sm font-medium transition sm:px-3.5',
+                    'shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition sm:px-3.5',
                     isActive
                       ? 'bg-forest-800 text-ivory-50'
                       : 'text-ink-soft hover:bg-ivory-200/80 hover:text-forest-900',

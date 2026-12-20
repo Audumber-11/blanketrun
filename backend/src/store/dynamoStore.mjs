@@ -390,7 +390,7 @@ export class DynamoStore {
    * two volunteers claim at the same time, exactly one update succeeds and the
    * other gets ConditionalCheckFailedException.
    */
-  async claimDelivery(id, { claimedBy, claimedAt }) {
+  async claimDelivery(id, { claimedBy, claimedAt, claimToken }) {
     const keys = deliveryKey(id);
     try {
       const result = await this.client.send(new UpdateCommand({
@@ -399,12 +399,13 @@ export class DynamoStore {
         ConditionExpression:
           'attribute_exists(PK) AND #status = :availableStatus AND attribute_not_exists(claimedBy)',
         UpdateExpression:
-          'SET #status = :claimedStatus, claimedBy = :claimedBy, claimedAt = :claimedAt, updatedAt = :updatedAt, #statusHistory = list_append(if_not_exists(#statusHistory, :emptyList), :history)',
+          'SET #status = :claimedStatus, claimedBy = :claimedBy, claimToken = :claimToken, claimedAt = :claimedAt, updatedAt = :updatedAt, #statusHistory = list_append(if_not_exists(#statusHistory, :emptyList), :history)',
         ExpressionAttributeNames: { '#status': 'status', '#statusHistory': 'statusHistory' },
         ExpressionAttributeValues: {
           ':availableStatus': 'available',
           ':claimedStatus': 'claimed',
           ':claimedBy': claimedBy,
+          ':claimToken': claimToken,
           ':claimedAt': claimedAt,
           ':updatedAt': claimedAt,
           ':emptyList': [],

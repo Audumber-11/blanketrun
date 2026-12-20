@@ -629,6 +629,7 @@ describe('deliveries in DynamoStore', () => {
     const result = await store.claimDelivery('dl1', {
       claimedBy: { name: 'Maya Chen', contact: 'maya@example.org' },
       claimedAt: UPDATED,
+      claimToken: 'claim-token-maya',
     });
 
     expect(client.calls).toHaveLength(1);
@@ -640,12 +641,14 @@ describe('deliveries in DynamoStore', () => {
     );
     expect(command.input.UpdateExpression).toContain('SET #status = :claimedStatus');
     expect(command.input.UpdateExpression).toContain('claimedBy = :claimedBy');
+    expect(command.input.UpdateExpression).toContain('claimToken = :claimToken');
     expect(command.input.UpdateExpression).toContain('list_append');
     expect(command.input.ExpressionAttributeNames).toEqual({ '#status': 'status', '#statusHistory': 'statusHistory' });
     expect(command.input.ExpressionAttributeValues).toMatchObject({
       ':availableStatus': 'available',
       ':claimedStatus': 'claimed',
       ':claimedBy': { name: 'Maya Chen', contact: 'maya@example.org' },
+      ':claimToken': 'claim-token-maya',
       ':claimedAt': UPDATED,
       ':updatedAt': UPDATED,
       ':emptyList': [],
